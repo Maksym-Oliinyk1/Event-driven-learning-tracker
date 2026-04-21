@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: processing-service
+  kafka:
+    listener:
+      missing-topics-fatal: false
+
+server:
+  port: ${SERVER_PORT:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+app:
+  kafka:
+    raw-topic: learning.events.raw
+
