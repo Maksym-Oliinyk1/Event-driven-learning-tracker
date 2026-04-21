@@ -1,6 +1,6 @@
 # Architecture Overview
 
-## Service map
+## Service Map
 
 ```mermaid
 flowchart LR
@@ -16,58 +16,111 @@ flowchart LR
     Analytics --> Redis
 ```
 
-## Why this baseline shape
+## Service Ownership
 
-Цей каркас свідомо розділяє систему на write-side та read-side вже з першого коміту:
+The MVP is split by responsibility, not by technical layer:
 
-- `ingestion-service` є entry point для вхідних подій
-- `processing-service` є асинхронним ядром обробки
-- `analytics-service` відповідає тільки за читання
-- `notification-service` відповідає тільки за правила сповіщень та їх читання
+- `ingestion-service` is the write entry point for learning events.
+- `processing-service` is the asynchronous processing core.
+- `analytics-service` is the read-side API for dashboards and statistics.
+- `notification-service` owns notification triggers and notification reads.
 
-Таке розділення спрощує подальший ріст:
+Shared modules stay small and reusable:
 
-- ingestion та analytics можна масштабувати як stateless web apps
-- processing можна масштабувати через Kafka consumer group
-- notification rules можна еволюціонувати окремо від analytics
+- `shared-kernel` contains shared enums, event types, and Kafka topic names.
+- `shared-contracts` contains request and response DTOs shared across modules.
 
-## Internal package layout
+## Package Conventions
 
-Кожен сервіс має однакову внутрішню структуру:
+Each service follows the same internal package shape:
 
-- `api` — HTTP controllers або message listeners
-- `application` — orchestration/use cases
-- `domain` — бізнес-порти та доменні абстракції
-- `infrastructure` — технічні реалізації портів
+- `api` for HTTP controllers or message listeners
+- `application` for use cases and orchestration
+- `domain` for business ports and domain objects
+- `infrastructure` for adapters and technical integrations
 
-Це не повна hexagonal архітектура, але достатньо clean-ish, щоб:
+Recommended package root pattern:
 
-- не змішувати HTTP/Kafka/JPA-код із бізнес-логікою
-- не виростити `god service`
-- спокійно замінювати stub/logging adapters на реальні інтеграції
+- `com.edlt.ingestion`
+- `com.edlt.processing`
+- `com.edlt.analytics`
+- `com.edlt.notification`
 
-## Current limitations of this scaffold
+That structure keeps transport code, orchestration, and adapters separated without forcing a full hexagonal setup.
 
-У поточному базовому каркасі ще немає:
+## REST Error Response Baseline
 
-- JWT authentication / authorization
+All HTTP services should converge on the same error shape so clients can handle failures consistently.
+
+Recommended response fields:
+
+- `timestamp`
+- `status`
+- `error`
+- `message`
+- `path`
+- `traceId`
+
+Example:
+
+```json
+{
+  "timestamp": "2026-04-21T18:30:00Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Validation failed for request body",
+  "path": "/api/v1/events",
+  "traceId": "8f3d1b1b6c5d4f1b"
+}
+```
+
+Expected status mapping:
+
+- `400` for validation and malformed input
+- `401` for unauthenticated requests
+- `403` for forbidden requests
+- `404` for missing resources
+- `409` for conflict or duplicate state
+- `500` for unexpected server errors
+
+Stack traces should stay out of the normal response body.
+
+## Runtime Conventions
+
+- Java target: `21`
+- Framework baseline: Spring Boot `3.3.x`
+- Local ports should stay service-specific and documented through `server.port`
+- `SPRING_PROFILES_ACTIVE` controls environment selection
+- `SERVER_PORT` overrides the service port when needed
+- App-specific env vars should use upper snake case and map cleanly to `app.*`
+
+Suggested profile names:
+
+- `local`
+- `test`
+- `prod`
+
+## Current Limitations
+
+This scaffold still does not include:
+
+- JWT auth and authorization
 - Flyway migrations
-- JPA entities and repositories
-- Redis caching implementation
-- real Kafka producer/consumer serialization config
-- OpenAPI config
-- tests
-- Kubernetes manifests
+- real persistence repositories
+- real Kafka serialization and transport wiring
+- OpenAPI generation
+- production-ready tests
 
-## Next implementation sequence
+Those are intentionally left for later stories.
 
-Рекомендований порядок розбудови:
+## Next Implementation Sequence
 
-1. `auth` модуль або окремий auth-service
-2. Flyway + PostgreSQL schema
-3. реальний raw event persistence в `ingestion-service`
-4. aggregation + idempotency persistence в `processing-service`
-5. query persistence + cache в `analytics-service`
-6. notification rules + persistence
-7. observability, retries, DLT, admin API
+Recommended order for downstream work:
 
+1. auth module or auth service
+2. Flyway and PostgreSQL schema
+3. real raw event persistence in `ingestion-service`
+4. aggregation and idempotency in `processing-service`
+5. query persistence and cache in `analytics-service`
+6. notification rules and persistence
+7. observability, retries, dead-letter handling, and admin endpoints
